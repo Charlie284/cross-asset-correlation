@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import sys
 from datetime import date
-from pathlib import Path
 
 import pandas as pd
 import streamlit as st
@@ -18,14 +17,18 @@ from crossasset.analytics import (
     regime_comparison,
     rolling_correlations,
 )
-from crossasset.config import REGIME_WINDOWS, REGISTRY, SeriesSpec
+from crossasset.config import REGISTRY, SeriesSpec
 from crossasset.data import DataAccessError, load_registry_series, validate_user_csv
+from crossasset.demo import DEMO_REGISTRY, demo_series
 
 st.set_page_config(page_title="Cross-asset correlations", layout="wide")
 st.title("Cross-asset correlation heatmap")
-st.caption("Local public-data research dashboard. Price returns; Treasury yield changes in basis points. No forward-filled returns, pairwise exact-date observations only.")
-
-offline = "--offline" in sys.argv
+demo = "--demo" in sys.argv
+offline = demo or "--offline" in sys.argv
+registry = dict(DEMO_REGISTRY if demo else REGISTRY)
+if demo:
+    st.info("Synthetic demo. No downloads, market observations, or cached data are used.")
+st.caption("Local research dashboard. Price returns; yield changes in basis points. No forward-filled returns, pairwise exact-date observations only.")
 
 with st.sidebar:
     st.header("Data")
@@ -33,19 +36,27 @@ with st.sidebar:
     method = st.selectbox("Correlation", ["pearson", "spearman"])
     window = st.slider("Rolling window (rows)", 21, 252, 63, step=21)
     min_periods = st.slider("Minimum pairwise observations", 10, min(window, 126), min(30, window))
-    keys = st.multiselect("Series", list(REGISTRY), default=list(REGISTRY), format_func=lambda k: f"{k} — {REGISTRY[k].label}")
+    keys = st.multiselect("Series", list(registry), default=list(registry), format_func=lambda k: f"{k} — {registry[k].label}")
     st.header("Optional user CSV")
-    uploaded = st.file_uploader("CSV with date,value columns", type=["csv"])
+    uploaded = st.file_uploader("CSV with date,value columns", type=["csv"], disabled=demo)
     imported_key = st.text_input("Imported series key", value="user_series")
     imported_kind = st.selectbox("Imported series type", ["price", "yield"])
 
+if not keys:
+    st.warning("Select at least two series.")
+    st.stop()
+
 try:
-    frames, metadata = load_registry_series({k: REGISTRY[k] for k in keys}, refresh=refresh, offline=offline)
+    if demo:
+        all_frames, all_metadata = demo_series()
+        frames = {key: all_frames[key] for key in keys}
+        metadata = {key: all_metadata[key] for key in keys}
+    else:
+        frames, metadata = load_registry_series({k: registry[k] for k in keys}, refresh=refresh, offline=offline)
 except DataAccessError as exc:
     st.error(str(exc))
     st.stop()
 
-registry = dict(REGISTRY)
 if uploaded is not None:
     try:
         frames[imported_key] = validate_user_csv(uploaded)
@@ -58,18 +69,29 @@ if uploaded is not None:
             url="local upload",
             kind=imported_kind,
             unit="basis-point change" if imported_kind == "yield" else "simple return",
+            handler="user_csv",
+            terms_url="",
         )
         st.sidebar.success("user CSV validated")
     except ValueError as exc:
         st.sidebar.error(f"CSV rejected: {exc}")
 
+if len(frames) < 2:
+    st.warning("Select at least two series for a correlation.")
+    st.stop()
+
 prices = build_price_panel(frames)
 min_date, max_date = prices.index.min().date(), prices.index.max().date()
 default_start = max(min_date, date(2015, 1, 1))
-start, end = st.sidebar.date_input("Analysis range", value=(default_start, max_date), min_value=min_date, max_value=max_date)
-if isinstance(start, tuple):
-    start, end = start
+selection = st.sidebar.date_input("Analysis range", value=(default_start, max_date), min_value=min_date, max_value=max_date)
+if len(selection) != 2:
+    st.info("Select the start and end dates.")
+    st.stop()
+start, end = selection
 prices = prices.loc[pd.Timestamp(start) : pd.Timestamp(end)].dropna(how="all")
+if len(prices) < 2:
+    st.warning("Select a date range containing at least two observations.")
+    st.stop()
 returns = compute_return_panel(prices, registry)
 
 corr, counts = pairwise_correlations(returns, method=method, min_periods=min_periods)
@@ -102,9 +124,9 @@ with st.expander("Pairwise full-sample observation counts"):
     st.dataframe(counts, width="stretch")
 
 st.subheader("Predeclared stress vs calm")
-st.write("Stress: 2020-02-19 to 2020-04-30. Calm: 2017-01-03 to 2017-12-29. These fixed calendar criteria are declared before analysis rather than inferred from the output.")
+st.write("In demo mode the stress window is synthetic, not a description of actual markets." if demo else "Stress: 2020-02-19 to 2020-04-30. Calm: 2017-01-03 to 2017-12-29. These fixed calendar criteria are declared before analysis rather than inferred from the output.")
 st.dataframe(regimes, width="stretch", hide_index=True)
 
 with st.expander("Source metadata and limitations"):
     st.json(metadata)
-    st.write("FRED series are public downloads; availability/revision behavior remains controlled by their original providers. Missing market holidays and nonpublication days stay missing. Rolling correlations are trailing only.")
+    st.write("Availability and revisions are controlled by the original providers for real series. Missing market holidays and nonpublication days stay missing. Rolling correlations are trailing only.")

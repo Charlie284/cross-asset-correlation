@@ -13,12 +13,13 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="crossasset", description="Local cross-asset correlation research CLI")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("download", help="download and cache public FRED series")
+    p = sub.add_parser("download", help="download and cache configured public series")
     p.add_argument("--refresh", action="store_true", help="download even when a cache exists")
     p.add_argument("--cache-dir", default="data/raw")
 
     p = sub.add_parser("report", help="generate CSVs, interactive HTML charts, and a markdown report")
     p.add_argument("--out", default="reports/latest")
+    p.add_argument("--demo", action="store_true", help="generate synthetic data without network or market cache")
     p.add_argument("--cache-dir", default="data/raw")
     p.add_argument("--refresh", action="store_true")
     p.add_argument("--offline", action="store_true")
@@ -37,6 +38,7 @@ def main(argv=None) -> int:
 
     p = sub.add_parser("dashboard", help="print the local dashboard command")
     p.add_argument("--offline", action="store_true")
+    p.add_argument("--demo", action="store_true", help="print the offline synthetic dashboard command")
 
     args = parser.parse_args(argv)
     try:
@@ -59,7 +61,10 @@ def main(argv=None) -> int:
                 min_periods=args.min_periods,
                 start=args.start,
                 end=args.end,
+                demo=args.demo,
             )
+            if args.demo:
+                print("Synthetic demo; no market observations used.")
             print(f"report written: {Path(result['out_dir']).resolve()}")
             print(f"series={len(result['series'])} rows={result['rows']} asof={result['asof_date']}")
             print(f"highest={result['strongest']} lowest={result['weakest']}")
@@ -90,7 +95,7 @@ def main(argv=None) -> int:
             print(f"report={Path(args.out).resolve()}")
             return 0
         if args.command == "dashboard":
-            flag = " -- --offline" if args.offline else ""
+            flag = " -- --demo" if args.demo else " -- --offline" if args.offline else ""
             print(f"Run: .venv/bin/streamlit run app.py{flag}")
             return 0
     except (DataAccessError, ValueError) as exc:

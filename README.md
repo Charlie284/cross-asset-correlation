@@ -8,13 +8,13 @@ A local-only Python research app for comparing aligned daily returns across equi
 - a local Streamlit/Plotly dashboard (`app.py`)
 - cached, dated real-data downloads in `data/raw/`
 - CSV exports and interactive HTML reports in `reports/`
-- unit tests plus an end-to-end real-data smoke check
+- a built-in synthetic offline demo, automated tests, and a separate cached real-data smoke check
 
 This is a research tool, not investment advice. It has no trading, brokerage, order, credential, cloud, or paid-API functionality.
 
 ## Setup
 
-Tested with Python 3.15.2 on macOS.
+Tested with Python 3.15.2 on macOS. From a clean checkout, create a virtual environment and install the dependencies. Installation may need internet access; the demo commands below do not.
 
 ```bash
 python3 -m venv .venv
@@ -23,7 +23,16 @@ python3 -m venv .venv
 
 Dependencies are listed in `requirements.txt`: pandas, numpy, plotly, streamlit, pytest, requests, tabulate, and xlrd.
 
-## Exact commands
+## Offline demo (no market data required)
+
+```bash
+.venv/bin/python -m crossasset.cli report --demo --out reports/demo
+.venv/bin/streamlit run app.py --server.address 127.0.0.1 --browser.gatherUsageStats false -- --demo
+```
+
+Open `reports/demo/asof_heatmap.html` or the local URL printed by Streamlit for the dashboard. The demo generates four repeatable synthetic series and an artificial stress window; its date labels are not market observations. It never loads the provider cache or downloads market data. The reports are generated locally and not part of the repository.
+
+## Real-data commands
 
 Download or refresh the public data cache:
 
@@ -31,7 +40,7 @@ Download or refresh the public data cache:
 .venv/bin/python -m crossasset.cli download --refresh
 ```
 
-Generate the example report using cached data, with no network access:
+After populating the cache, generate a real-data report without network access:
 
 ```bash
 .venv/bin/python -m crossasset.cli report --out reports/example_report --offline --start 2015-01-01
@@ -112,7 +121,7 @@ These are transparent calendar criteria, not retrospective labels inferred from 
 
 ## Tests and measured results
 
-Actual saved outputs in this workspace:
+Earlier measurements from a local real-data checkout (the cache and logs are not shipped):
 
 - Unit tests: `reports/test_results.txt` — **12 passed in 0.48s**
 - End-to-end real-data smoke: `reports/real_data_smoke.txt` — **PASS**, all four groups, 8 series, 3,090 aligned calendar rows, as-of 2026-12-04
@@ -124,7 +133,7 @@ Measured example-report headline values from the real cached data:
 - highest full-sample pair: `spx / djx = 0.9454` over 2,902 observations
 - lowest full-sample pair: `jpyusd / us10y = -0.2164` over 2,816 observations
 
-The unit tests cover known positive/negative synthetic pairs, pairwise NaNs without forward filling, no future data in rolling windows, zero variance, minimum-sample enforcement, yield changes in basis points, FX orientation metadata, CSV schema validation, and Spearman rank correlation without SciPy. Synthetic series exist only inside tests and are generated in memory; no synthetic market-data fixture is presented as real data.
+The unit tests cover known positive/negative synthetic pairs, pairwise NaNs without forward filling, no future data in rolling windows, zero variance, minimum-sample enforcement, yield changes in basis points, FX orientation metadata, CSV schema validation, and Spearman rank correlation without SciPy. Synthetic series for tests and the offline demo are generated in memory and are not presented as real data.
 
 ## Report outputs
 
@@ -152,3 +161,7 @@ The unit tests cover known positive/negative synthetic pairs, pairwise NaNs with
 - Data may be revised, corrected, discontinued, or delayed by providers.
 - Cboe raw data should not be republished or externally redistributed without reviewing/obtaining the required permission. The cached CSVs are local research inputs.
 - No look-ahead is intentional: rolling windows only use observations up to each row's date. This is also directly tested.
+
+## License
+
+The code and documentation are licensed under the [MIT License](LICENSE). Third-party market data is not distributed with this project and is governed by the respective providers’ terms.
